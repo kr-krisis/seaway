@@ -1,29 +1,164 @@
+<p align="center"><img src="frontend/public/logo.svg" alt="SeaWay" height="64"></p>
+
 # SeaWay
 
-SeaWay is a web application for tracking sea cargo shipments and predicting vessel arrival times.
+Веб-система для відстеження морських вантажних перевезень із прогнозуванням часу прибуття та затримок на основі AIS-даних.
+Приклад маршруту: **Шанхай → Гданськ**.
 
-The project aims to make shipping information easier to understand by showing vessel locations, voyage updates, and estimated arrival times in one place.
+Звичайні трекери на кшталт MarineTraffic показують точки на карті. SeaWay розповідає те саме зрозумілою мовою, як «Нова пошта»:
+*«Вийшло з порту Сінгапур»*, *«Стоїть на якорі: чекає черги на Суецький канал»*, *«Прибуття в Гданськ: 26 грудня»*.
 
-## Features
+## Можливості
 
-- **Vessel Tracking** — view vessel locations on a map using AIS data.
-- **Voyage Timeline** — follow important events during a voyage.
-- **ETA Prediction** — estimate vessel arrival times using machine learning.
-- **Delay Prediction** — estimate the probability of shipment delays.
+- **Карта в реальному часі.** MapLibre, оновлення через WebSocket щосекунди, трек і запланований маршрут.
+- **Стрічка подій рейсу**, яка будується автоматично з AIS: порти, якірні стоянки, протоки й канали, втрата сигналу.
+- **Прогноз ETA** моделлю LightGBM з інтервалом 10–90%.
+- **Ймовірність затримки** понад 12 годин відносно ETA, який вводить екіпаж.
+- **Черга біля порту.** Показує, скільки суден чекає на рейді Гданська.
+- **Живий потік AISStream.io.** Реальні судна Балтики на карті й пошук за назвою або MMSI.
+- **Демо-режим із прискоренням часу** (×600, ×3600, ×14400): можна показати, як судно проходить Суец, за хвилину.
+- **Адаптивний дизайн.** На телефоні панель стає нижнім «аркушем».
 
-## Technologies
+## Технології
 
-- **Backend:** Python, FastAPI
-- **Database:** PostgreSQL, PostGIS
-- **Frontend:** JavaScript, MapLibre
-- **Machine Learning:** XGBoost or LightGBM
-- **Data Source:** AIS data
+| Шар | Що використано |
+|---|---|
+| Бекенд | Python 3.11+, FastAPI, WebSocket |
+| Сховище | PostgreSQL 16 + PostGIS 3.4 (Docker); резервно SQLite |
+| ML | LightGBM (медіана + квантилі 10/90%, класифікатор затримки), scikit-learn |
+| Фронтенд | React 18, Vite, MapLibre GL |
+| Розгортання | Docker, Docker Compose |
+| Дані | AISStream.io (живий потік), координати портів із World Port Index |
 
+## Структура
 
-## Project Status
+```
+backend/
+  app/
+    main.py        REST API + WebSocket
+    events.py      алгоритм визначення подій рейсу (зупинки, порти, протоки, прогалини)
+    features.py    ознаки для моделі (спільні для навчання і для API)
+    eta.py         завантаження моделей і прогноз
+    simulator.py   симулятор AIS-треків (демо-флот і навчальні дані)
+    ports.py       порти, геозони, маршрут Шанхай → Гданськ
+    aisstream.py   клієнт живого AIS-потоку
+    db.py          схема БД (PostgreSQL/PostGIS), просторові запити
+  ml/
+    generate_dataset.py   генерація навчального набору
+    train.py              навчання й оцінка моделі (MAE / RMSE, розділення за часом)
+    models/               навчені моделі + metrics.json
+  tests/           юніт-тести та тести API (pytest)
+frontend/
+  src/             React-застосунок (карта, список, картка судна, точність моделі)
+  public/          логотип і favicon
+```
 
-Currently in development.
+## Запуск
 
-## Author
+### Варіант 1 — усе в Docker (для захисту)
 
-Developed as a university coursework project.
+Потрібен [Docker Desktop](https://www.docker.com/products/docker-desktop/).
+
+```bash
+docker compose up --build
+```
+
+Сайт: http://localhost:8010. API: http://localhost:8010/docs.
+Порти 8010 (сайт) і 5433 (база) обрано, щоб не конфліктувати з іншими проєктами на 8000/5432.
+Docker запускає два контейнери: `seaway-db` (PostgreSQL 16 + PostGIS 3.4) і `seaway-app` (FastAPI разом із зібраним фронтендом).
+Дані бази зберігаються в томі `seaway_pg_data`. Щоб стерти їх і почати з нуля: `docker compose down -v`.
+
+### Варіант 2 — розробка (база в Docker, код локально)
+
+```bash
+docker compose up -d db                 # лише PostgreSQL + PostGIS
+cp backend/.env.example backend/.env    # там уже вказано DATABASE_URL на localhost:5433
+```
+
+Бекенд:
+
+```bash
+cd backend
+python -m venv .venv
+source .venv/Scripts/activate        # Git Bash на Windows; у PowerShell: .venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+uvicorn app.main:app --reload --port 8010
+```
+
+Фронтенд (у другому терміналі):
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Відкрийте http://localhost:5180.
+
+> Якщо `DATABASE_URL` не задано, бекенд працює на вбудованій SQLite (резервний режим без сервера бази).
+
+### База даних
+
+| Таблиця | Вміст |
+|---|---|
+| `vessels` | судна: MMSI, IMO, назва, прапор, тип, довжина |
+| `voyages` | рейси: маршрут, порт відправлення й призначення, час виходу |
+| `positions` | AIS-позиції; колонка `geom geography(Point)` обчислюється автоматично, індекс GIST |
+| `ports` | порти, рейди й протоки з радіусом геозони; колонка `geom` |
+| `meta` | службові значення |
+
+Просторовий запит PostGIS (`ST_DWithin`): `GET /api/zones/GDN_ANCH/vessels` повертає судна на рейді Гданська.
+Скільки записів у базі, показує `GET /api/stats`.
+
+Щоб підключитися з PyCharm: **Database → + → Data Source → PostgreSQL**, host `localhost`, port `5433`, БД / користувач / пароль — `seaway`.
+
+### Живі AIS-дані (AISStream)
+
+1. Візьміть API-ключ на https://aisstream.io.
+2. Створіть `backend/.env` (за зразком `backend/.env.example`) і вкажіть `AISSTREAM_API_KEY=...`.
+3. Перезапустіть: `docker compose up -d --build`.
+
+Що робить бекенд із потоком:
+
+- **Південна Балтика:** зберігає всі судна. Вони показані на карті блакитними точками.
+- **Ключові точки маршруту** (Шанхай, Малакка, Аден, Суец, Гібралтар, Ла-Манш, данські протоки): зберігає лише судна, у яких у полі
+  AIS `Destination` вказано Гданськ (`GDANSK`, `PL GDN`, `PLGDN`…).
+- **Реальні судна до Гданська** з'являються в розділі «Реальні судна → Гданськ». У кожного є стрічка подій, маршрут до порту,
+  ETA від екіпажу й експериментальний прогноз моделі.
+
+Окремо можна запустити лише збір даних у БД: `python -m app.aisstream`.
+
+### Модель
+
+Готові моделі лежать у `backend/ml/models`. Щоб перенавчити:
+
+```bash
+cd backend
+python -m ml.generate_dataset     # ~20 с, 900 рейсів → ~124 тис. знімків
+python -m ml.train                # ~15 с, друкує MAE/RMSE і важливість ознак
+```
+
+### Тести
+
+```bash
+cd backend
+python -m pytest -q
+```
+
+## Результати моделі (тестові рейси, розділення за часом)
+
+| Метод | У межах ±12 год | У межах ±24 год | MAE, год | RMSE, год |
+|---|---|---|---|---|
+| ETA від екіпажу (AIS) | 63,3% | 88,8% | 11.4 | 14.5 |
+| Базовий прогноз «відстань / швидкість» | 12,3% | 26,2% | 65.4 | 123.0 |
+| **SeaWay (LightGBM)** | **74,5%** | **97,8%** | **8.4** | **10.6** |
+
+«У межах ±24 год» — частка прогнозів, що відхилились від фактичного часу прибуття не більше ніж на добу.
+Модель навчено на 1400 синтетичних рейсах Шанхай ⇄ Гданськ (симулятор SeaWay моделює черги на Суецький канал
+і біля портів, сезонні шторми, мусон, стоянки в портах); тест — рейси з датою виходу після 2026-01-01.
+Класифікатор затримки: ROC AUC 0.83. Для комерційного запуску модель перенавчається на реальних історичних AIS-даних
+тим самим `ml/train.py`.
+
+## Автор
+
+Курсова робота, факультет комп'ютерних наук.

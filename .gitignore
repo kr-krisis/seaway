@@ -218,3 +218,13 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# --- SeaWay
+node_modules/
+frontend/dist/
+backend/data/
+backend/ml/data/
+*.db
+*.db-wal
+*.db-shm
+.idea/

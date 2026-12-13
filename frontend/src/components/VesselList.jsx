@@ -6,7 +6,7 @@ function Card({ v, onSelect }) {
   const dl = delayLevel(v.eta?.delay_prob)
   const real = v.source === 'aisstream'
   return (
-    <li>
+    <li data-mmsi={v.mmsi}>
       <button className={`vcard ${real ? 'real' : ''} ${v.voyage?.destination === 'CNSHA' ? 'rev' : ''}`} onClick={() => onSelect(v.mmsi)}>
         <div className="vcard-top">
           <span className="vname">{v.name || `MMSI ${v.mmsi}`}</span>

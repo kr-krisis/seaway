@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { api, connectLive } from './api'
+import { STATIC, api, connectLive } from './api'
 import MapView from './components/MapView'
 import VesselList from './components/VesselList'
 import VesselDetail from './components/VesselDetail'
 import ModelPanel from './components/ModelPanel'
 import Help from './components/Help'
+import Intro from './components/Intro'
+import Tour from './components/Tour'
 import { IconChart, IconSearch, IconShip } from './components/Icons'
 import { fmtDate } from './format'
 
@@ -27,13 +29,17 @@ export default function App() {
   const [track, setTrack] = useState(null)
   const [remaining, setRemaining] = useState(null)
   const [focusKey, setFocusKey] = useState(null)
-  const [help, setHelp] = useState(() => !seenHelp())
+  const [help, setHelp] = useState(() => !STATIC && !seenHelp())
+  // статичне демо: вступний екран і тур (#tour у посиланні — одразу тур)
+  const [intro, setIntro] = useState(STATIC && location.hash !== '#tour')
+  const [tour, setTour] = useState(STATIC && location.hash === '#tour')
+  const [tourDone, setTourDone] = useState(false)
   const [routes, setRoutes] = useState(null)
   const [ports, setPorts] = useState(null)
   const [queue, setQueue] = useState(null)
   const [live, setLive] = useState({ vessels: [], ais: [], real: [], clock: null, connected: false })
   const [health, setHealth] = useState(null)
-  const [mode, setMode] = useState(null) // 'real' | 'demo'
+  const [mode, setMode] = useState(STATIC ? 'demo' : null) // 'real' | 'demo'
   const [panelOpen, setPanelOpen] = useState(true)
 
   // статичні дані
@@ -58,7 +64,8 @@ export default function App() {
   )
 
   const speed = live.clock?.speed ?? 1
-  const refreshMs = speed > 1 ? 2500 : 10000
+  // у статичному демо дані не змінюються — оновлення практично вимкнене
+  const refreshMs = STATIC ? 3600000 : speed > 1 ? 2500 : 10000
 
   // список суден (статуси, прогнози)
   const loadVessels = useCallback(() => api.vessels(q.trim()).then(setVessels).catch(() => {}), [q])
@@ -71,7 +78,7 @@ export default function App() {
   useEffect(() => {
     const load = () => api.health().then(setHealth).catch(() => {})
     load()
-    const t = setInterval(load, 30000)
+    const t = setInterval(load, STATIC ? 3600000 : 30000)
     return () => clearInterval(t)
   }, [])
 
@@ -102,6 +109,10 @@ export default function App() {
     const t = setInterval(load, refreshMs)
     return () => { alive = false; clearInterval(t) }
   }, [selected, refreshMs])
+
+  const startTour = () => {
+    setSelected(null); setTab('vessels'); setQ(''); setPanelOpen(true); setIntro(false); setTour(true)
+  }
 
   const select = (mmsi) => {
     setSelected(mmsi)
@@ -140,10 +151,10 @@ export default function App() {
       <aside className={`panel ${panelOpen ? 'open' : ''}`}>
         <button className="sheet-handle" onClick={() => setPanelOpen((o) => !o)} aria-label="Згорнути панель" />
         <header className="brand">
-          <img src="/logo.svg" alt="SeaWay" height="34" />
+          <img src={`${import.meta.env.BASE_URL}logo.svg`} alt="SeaWay" height="34" />
           <div className="brand-right">
-            <span className={`live-dot ${live.connected ? 'on' : ''}`}>{live.connected ? 'LIVE' : 'офлайн'}</span>
-            <button className="help-btn" onClick={() => setHelp(true)} title="Як користуватися">?</button>
+            <span className={`live-dot ${live.connected ? 'on' : ''}`}>{STATIC ? 'ДЕМО' : live.connected ? 'LIVE' : 'офлайн'}</span>
+            <button className="help-btn" onClick={() => (STATIC ? setIntro(true) : setHelp(true))} title="Як користуватися">?</button>
           </div>
         </header>
 
@@ -165,7 +176,7 @@ export default function App() {
                 <IconSearch size={18} />
                 <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Назва судна, MMSI або IMO" />
               </label>
-              {!q.trim() && (
+              {!q.trim() && !STATIC && (
                 <div className="mode" role="tablist">
                   <button className={mode === 'real' ? 'active' : ''} onClick={() => setMode('real')}>
                     Реальні судна <span>{realCount}</span>
@@ -181,7 +192,7 @@ export default function App() {
         </div>
       </aside>
 
-      {mode === 'demo' && <div className="demo-bar">
+      {mode === 'demo' && !STATIC && <div className="demo-bar">
         <div className="clock">
           <span className="k">{speed === 1 ? 'Реальний час' : 'Час пришвидшено'}</span>
           <b>{live.clock ? fmtDate(live.clock.sim_now) : '—'}</b>
@@ -205,6 +216,8 @@ export default function App() {
         {mapFleet.some((f) => f.real) && <span><i style={{ background: '#0BA5EC', outline: '2px solid #0A2E73' }} />реальне судно</span>}
         {live.ais.length > 0 && <span><i style={{ background: '#0BA5EC' }} />Балтика live ({live.ais.length})</span>}
       </div>
+      {intro && <Intro done={tourDone} onTour={startTour} onFree={() => setIntro(false)} />}
+      {tour && <Tour onFinish={() => { setTour(false); setTourDone(true); setIntro(true) }} onExit={() => setTour(false)} />}
       {help && <Help onClose={() => { setHelp(false); try { localStorage.setItem('seaway-help', '1') } catch {} }} />}
     </div>
   )

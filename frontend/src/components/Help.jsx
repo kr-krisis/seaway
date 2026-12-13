@@ -10,7 +10,7 @@ export default function Help({ onClose }) {
   return (
     <div className="help-backdrop" onClick={onClose}>
       <div className="help" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Як користуватися">
-        <img src="/logo-mark.svg" alt="" width="44" />
+        <img src={`${import.meta.env.BASE_URL}logo-mark.svg`} alt="" width="44" />
         <h2>Як користуватися SeaWay</h2>
         <ol>
           {STEPS.map((s) => (

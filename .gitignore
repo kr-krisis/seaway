@@ -228,3 +228,7 @@ backend/ml/data/
 *.db-wal
 *.db-shm
 .idea/
+
+# SeaWay demo
+frontend/dist-demo/
+frontend/public/data/

@@ -90,6 +90,10 @@ export default function MapView({ routes, ports, fleet, statuses, selected, sele
       center: [62, 28],
       zoom: 2.15,
       attributionControl: { compact: true },
+      // на телефонах із щільністю 3x малюємо в 2x: різниці майже не видно, а навантаження в ~2 рази менше
+      pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+      fadeDuration: 0,
+      maxTileCacheSize: 200,
     })
     map.current = m
     m.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right')
@@ -167,7 +171,13 @@ export default function MapView({ routes, ports, fleet, statuses, selected, sele
     if (ready.current) fn(m)
     else m?.once('seaway:ready', () => fn(m))
   }
-  const setData = (id, data) => whenReady((m) => m.getSource(id)?.setData(data))
+  const lastData = useRef({})
+  const setData = (id, data) => {
+    const key = JSON.stringify(data)
+    if (lastData.current[id] === key) return // нічого не змінилось — не перемальовуємо
+    lastData.current[id] = key
+    whenReady((m) => m.getSource(id)?.setData(data))
+  }
 
   useEffect(() => {
     if (routes) setData('routes', fc(routes.map((r) => ({ type: 'Feature', geometry: r.geometry, properties: { id: r.id } }))))
